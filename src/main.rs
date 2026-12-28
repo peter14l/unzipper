@@ -2,12 +2,9 @@ mod extractor;
 
 use iced::alignment::Alignment;
 use iced::widget::{button, column, container, row, scrollable, text, Space};
-use iced::advanced::subscription::{from_recipe, EventStream, Hasher, Recipe};
-use iced::futures::stream::BoxStream;
 use iced::{Color, Element, Length, Subscription, Task, Theme};
 
 use extractor::{Extractor, ExtractionResult, ExtractionStatus};
-use std::hash::Hasher as StdHasher;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
@@ -195,8 +192,7 @@ fn view(state: &Unzipper) -> Element<Message> {
 }
 
 fn subscription(_state: &Unzipper) -> Subscription<Message> {
-    from_recipe(TickSubscription)
-        .map(|_| Message::Tick)
+    iced::time::every(std::time::Duration::from_millis(200)).map(|_| Message::Tick)
 }
 
 fn extraction_item(result: &ExtractionResult) -> Element<Message> {
@@ -256,23 +252,6 @@ fn extraction_item(result: &ExtractionResult) -> Element<Message> {
         })
         .width(Length::Fill)
         .into()
-}
-
-struct TickSubscription;
-
-impl Recipe for TickSubscription {
-    type Output = ();
-
-    fn hash(&self, state: &mut Hasher) {
-        StdHasher::write(state, b"TickSubscription");
-    }
-
-    fn stream(self: Box<Self>, _input: EventStream) -> BoxStream<Self::Output> {
-        use futures::stream;
-        use std::time::Duration;
-
-        Box::pin(stream::interval(Duration::from_millis(200)).map(|_| ()))
-    }
 }
 
 fn time_now() -> String {
