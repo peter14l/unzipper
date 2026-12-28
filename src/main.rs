@@ -1,10 +1,14 @@
 mod extractor;
 
-use iced::alignment::Alignment;
+use iced::advanced::subscription::{from_recipe, EventStream, Hasher, Recipe};
+use iced::alignment::{Alignment, Horizontal, Vertical};
 use iced::widget::{button, column, container, row, scrollable, text, Space};
+use iced::futures::stream::{self, BoxStream};
 use iced::{Color, Element, Length, Subscription, Task, Theme};
 
 use extractor::{Extractor, ExtractionResult, ExtractionStatus};
+use notify::Watcher;
+use std::hash::Hasher as StdHasher;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
@@ -13,6 +17,7 @@ use std::thread;
 enum Message {
     ToggleWatch,
     Tick,
+    Extracted(ExtractionResult),
     Clear,
 }
 
@@ -116,6 +121,12 @@ fn update(state: &mut Unzipper, message: Message) -> Task<Message> {
                 }
             }
         }
+        Message::Extracted(result) => {
+            state.history.insert(0, result);
+            if state.history.len() > 100 {
+                state.history.truncate(100);
+            }
+        }
         Message::Clear => {
             state.history.clear();
         }
@@ -127,13 +138,15 @@ fn view(state: &Unzipper) -> Element<Message> {
     let header = row![
         text("Unzipper").size(24),
         Space::with_width(Length::Fill),
-        iced::widget::toggler(state.watching, Message::ToggleWatch).label("Auto-unzip"),
+        iced::widget::toggler(state.watching)
+            .on_toggle(Message::ToggleWatch)
+            .label("Auto-unzip"),
         button(text("Clear").size(14))
             .on_press(Message::Clear)
             .padding(8)
     ]
     .spacing(20)
-    .align_items(Alignment::Center);
+    .align_y(Alignment::Center);
 
     let dir_info = text(format!("Watching: {}", state.downloads_dir.display()))
         .size(12)
@@ -141,7 +154,7 @@ fn view(state: &Unzipper) -> Element<Message> {
 
     let status_row = row![dir_info, Space::with_width(Length::Fill), text(&state.status_text).size(12)]
         .spacing(10)
-        .align_items(Alignment::Center);
+        .align_y(Alignment::Center);
 
     let history_list = if state.history.is_empty() {
         column![
@@ -151,7 +164,7 @@ fn view(state: &Unzipper) -> Element<Message> {
                 .color(Color::from_rgb(0.5, 0.5, 0.5)),
         ]
         .spacing(8)
-        .align_items(Alignment::Center)
+        .align_x(Alignment::Center)
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -180,19 +193,41 @@ fn view(state: &Unzipper) -> Element<Message> {
         history_list,
     ]
     .spacing(0)
-    .max_width(700);
+    .max_width(700)
+    .align_x(Alignment::Center);
 
     container(content)
         .width(Length::Fill)
         .height(Length::Fill)
         .padding(24)
-        .center_x()
-        .center_y()
+        .align_x(Horizontal::Center)
+        .align_y(Vertical::Center)
         .into()
 }
 
 fn subscription(_state: &Unzipper) -> Subscription<Message> {
-    iced::time::every(std::time::Duration::from_millis(200)).map(|_| Message::Tick)
+    from_recipe(TickSubscription(state.rx.clone()))
+        .map(|msg| msg)
+}
+
+struct TickSubscription(mpsc::Receiver<ExtractionResult>);
+
+impl Recipe for TickSubscription {
+    type Output = Message;
+
+    fn hash(&self, state: &mut Hasher) {
+        StdHasher::write(state, b"TickSubscription");
+    }
+
+    fn stream(self: Box<Self>, _input: EventStream) -> BoxStream<'static, Self::Output> {
+        let rx = self.0;
+        Box::pin(stream::poll_fn(move |_cx| {
+            match rx.try_recv() {
+                Ok(result) => std::task::Poll::Ready(Some(Message::Extracted(result))),
+                Err(_) => std::task::Poll::Pending,
+            }
+        }))
+    }
 }
 
 fn extraction_item(result: &ExtractionResult) -> Element<Message> {
@@ -227,14 +262,14 @@ fn extraction_item(result: &ExtractionResult) -> Element<Message> {
             text(&result.timestamp).size(11).color(Color::from_rgb(0.5, 0.5, 0.5)),
         ]
         .spacing(10)
-        .align_items(Alignment::Center),
+        .align_y(Alignment::Center),
         row![
             text(format!("→ {}", dest_name)).size(12).color(Color::from_rgb(0.4, 0.4, 0.4)),
             Space::with_width(Length::Fill),
             text(status_text).size(11).color(status_color),
         ]
         .spacing(10)
-        .align_items(Alignment::Center),
+        .align_y(Alignment::Center),
     ]
     .spacing(4)
     .padding(10)
