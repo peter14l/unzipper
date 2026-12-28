@@ -23,7 +23,7 @@ A lightweight, cross-platform Rust desktop application that automatically unzips
 
 ### Pre-built Binaries
 
-Download the latest release from the [Releases page](https://github.com/YOUR_USERNAME/unzipper/releases).
+Download the latest release from the [Releases page](https://github.com/peter14l/unzipper/releases).
 
 #### Windows
 
@@ -58,7 +58,7 @@ sudo mv unzipper /usr/local/bin/
   - **Windows**: MSVC build tools
 
 ```bash
-git clone https://github.com/YOUR_USERNAME/unzipper.git
+git clone https://github.com/peter14l/unzipper.git
 cd unzipper
 cargo build --release
 ```
