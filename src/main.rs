@@ -225,7 +225,7 @@ impl Recipe for TickSubscription {
         Box::pin(stream::poll_fn(move |_cx| {
             if let Ok(rx) = rx.lock() {
                 match rx.try_recv() {
-                    Ok(result) => std::task::Poll::Ready(Some(Message::Extracted(result))),
+                    Ok(_) => std::task::Poll::Ready(Some(Message::Tick)),
                     Err(_) => std::task::Poll::Pending,
                 }
             } else {
