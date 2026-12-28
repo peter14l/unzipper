@@ -151,7 +151,7 @@ fn view(state: &Unzipper) -> Element<Message> {
         .spacing(10)
         .align_y(Alignment::Center);
 
-    let history_list = if state.history.is_empty() {
+    let history_list: Element<Message> = if state.history.is_empty() {
         column![
             text("No extractions yet").size(14).color(Color::from_rgb(0.5, 0.5, 0.5)),
             text("Drop a .zip into your Downloads folder to auto-unzip")
