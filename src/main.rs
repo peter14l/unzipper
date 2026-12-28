@@ -122,12 +122,6 @@ fn update(state: &mut Unzipper, message: Message) -> Task<Message> {
                 }
             }
         }
-        Message::Extracted(result) => {
-            state.history.insert(0, result);
-            if state.history.len() > 100 {
-                state.history.truncate(100);
-            }
-        }
         Message::Clear => {
             state.history.clear();
         }
