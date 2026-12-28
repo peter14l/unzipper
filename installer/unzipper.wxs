@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Unzipper" Language="1033" Version="0.1.0" Manufacturer="peter14l" UpgradeCode="a1b2c3d4-e5f6-7890-abcd-ef1234567890">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine" />
+    <MajorUpgrade AllowDowngrades="no" />
+    <MediaTemplate EmbedCab="yes" />
+
+    <Feature Id="Main" Title="Unzipper" Level="1">
+      <ComponentGroupRef Id="UnzipperComponents" />
+    </Feature>
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFilesFolder">
+        <Directory Id="INSTALLDIR" Name="Unzipper">
+          <Component Id="UnzipperExe" Guid="{6A1B2C3D-4E5F-6789-ABCD-0123456789AB}">
+            <File Id="unzipper.exe" Source="target/release/unzipper.exe" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="ApplicationProgramsFolder" Name="Unzipper"/>
+      </Directory>
+    </Directory>
+
+    <DirectoryRef Id="ApplicationProgramsFolder">
+      <Component Id="UnzipperShortcut" Guid="{B1C2D3E4-F5A6-7890-BCDE-F12345678901}">
+        <Shortcut Id="UnzipperStartMenuShortcut"
+                  Name="Unzipper"
+                  Description="Auto-unzip tool"
+                  Target="[INSTALLDIR]unzipper.exe"
+                  WorkingDirectory="INSTALLDIR"/>
+        <RemoveFolder Id="ApplicationProgramsFolder" On="uninstall"/>
+        <RegistryValue Root="HKCU" Key="Software\peter14l\Unzipper" Name="installed" Type="integer" Value="1" KeyPath="yes"/>
+      </Component>
+    </DirectoryRef>
+  </Product>
+
+  <Fragment>
+    <ComponentGroup Id="UnzipperComponents" Directory="INSTALLDIR">
+      <ComponentRef Id="UnzipperExe" />
+    </ComponentGroup>
+  </Fragment>
+</Wix>
