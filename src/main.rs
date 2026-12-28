@@ -10,14 +10,13 @@ use extractor::{Extractor, ExtractionResult, ExtractionStatus};
 use notify::Watcher;
 use std::hash::Hasher as StdHasher;
 use std::path::PathBuf;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 
 #[derive(Debug, Clone)]
 enum Message {
     ToggleWatch,
     Tick,
-    Extracted(ExtractionResult),
     Clear,
 }
 
@@ -26,7 +25,7 @@ struct Unzipper {
     history: Vec<ExtractionResult>,
     downloads_dir: PathBuf,
     status_text: String,
-    rx: mpsc::Receiver<ExtractionResult>,
+    rx: Arc<Mutex<mpsc::Receiver<ExtractionResult>>>,
     tx: mpsc::Sender<ExtractionResult>,
 }
 
@@ -40,7 +39,7 @@ impl Unzipper {
             history: Vec::new(),
             downloads_dir,
             status_text: "Not watching".to_string(),
-            rx,
+            rx: Arc::new(Mutex::new(rx)),
             tx,
         })
     }
@@ -114,10 +113,12 @@ fn update(state: &mut Unzipper, message: Message) -> Task<Message> {
             }
         }
         Message::Tick => {
-            while let Ok(result) = state.rx.try_recv() {
-                state.history.insert(0, result);
-                if state.history.len() > 100 {
-                    state.history.truncate(100);
+            if let Ok(rx) = state.rx.lock() {
+                while let Ok(result) = rx.try_recv() {
+                    state.history.insert(0, result);
+                    if state.history.len() > 100 {
+                        state.history.truncate(100);
+                    }
                 }
             }
         }
@@ -139,7 +140,7 @@ fn view(state: &Unzipper) -> Element<Message> {
         text("Unzipper").size(24),
         Space::with_width(Length::Fill),
         iced::widget::toggler(state.watching)
-            .on_toggle(Message::ToggleWatch)
+            .on_toggle(|_| Message::ToggleWatch)
             .label("Auto-unzip"),
         button(text("Clear").size(14))
             .on_press(Message::Clear)
@@ -205,12 +206,12 @@ fn view(state: &Unzipper) -> Element<Message> {
         .into()
 }
 
-fn subscription(_state: &Unzipper) -> Subscription<Message> {
+fn subscription(state: &Unzipper) -> Subscription<Message> {
     from_recipe(TickSubscription(state.rx.clone()))
         .map(|msg| msg)
 }
 
-struct TickSubscription(mpsc::Receiver<ExtractionResult>);
+struct TickSubscription(Arc<Mutex<mpsc::Receiver<ExtractionResult>>>);
 
 impl Recipe for TickSubscription {
     type Output = Message;
@@ -222,9 +223,13 @@ impl Recipe for TickSubscription {
     fn stream(self: Box<Self>, _input: EventStream) -> BoxStream<'static, Self::Output> {
         let rx = self.0;
         Box::pin(stream::poll_fn(move |_cx| {
-            match rx.try_recv() {
-                Ok(result) => std::task::Poll::Ready(Some(Message::Extracted(result))),
-                Err(_) => std::task::Poll::Pending,
+            if let Ok(rx) = rx.lock() {
+                match rx.try_recv() {
+                    Ok(result) => std::task::Poll::Ready(Some(Message::Extracted(result))),
+                    Err(_) => std::task::Poll::Pending,
+                }
+            } else {
+                std::task::Poll::Pending
             }
         }))
     }
