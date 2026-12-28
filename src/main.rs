@@ -2,9 +2,12 @@ mod extractor;
 
 use iced::alignment::Alignment;
 use iced::widget::{button, column, container, row, scrollable, text, Space};
+use iced::advanced::subscription::{from_recipe, EventStream, Hasher, Recipe};
+use iced::futures::stream::BoxStream;
 use iced::{Color, Element, Length, Subscription, Task, Theme};
 
 use extractor::{Extractor, ExtractionResult, ExtractionStatus};
+use std::hash::Hasher as StdHasher;
 use std::path::PathBuf;
 use std::sync::mpsc;
 use std::thread;
@@ -99,122 +102,101 @@ impl Unzipper {
     }
 }
 
-impl Default for Unzipper {
-    fn default() -> Self {
-        Self::new().expect("failed to initialize unzipper")
-    }
-}
-
-impl iced::Application for Unzipper {
-    type Executor = iced::executor::Default;
-    type Message = Message;
-    type Theme = Theme;
-    type Flags = ();
-
-    fn new(_flags: ()) -> (Self, Task<Message>) {
-        let app = Self::new().expect("failed to initialize");
-        (app, Task::none())
-    }
-
-    fn title(&self) -> String {
-        String::from("Unzipper")
-    }
-
-    fn subscription(&self) -> Subscription<Message> {
-        iced::Subscription::from_recipe(TickSubscription)
-    }
-
-    fn update(&mut self, message: Message) -> Task<Message> {
-        match message {
-            Message::ToggleWatch => {
-                if self.watching {
-                    self.stop_watching();
-                } else {
-                    self.start_watching();
-                }
-            }
-            Message::Tick => {
-                while let Ok(result) = self.rx.try_recv() {
-                    self.history.insert(0, result);
-                    if self.history.len() > 100 {
-                        self.history.truncate(100);
-                    }
-                }
-            }
-            Message::Clear => {
-                self.history.clear();
+fn update(state: &mut Unzipper, message: Message) -> Task<Message> {
+    match message {
+        Message::ToggleWatch => {
+            if state.watching {
+                state.stop_watching();
+            } else {
+                state.start_watching();
             }
         }
-        Task::none()
+        Message::Tick => {
+            while let Ok(result) = state.rx.try_recv() {
+                state.history.insert(0, result);
+                if state.history.len() > 100 {
+                    state.history.truncate(100);
+                }
+            }
+        }
+        Message::Clear => {
+            state.history.clear();
+        }
     }
+    Task::none()
+}
 
-    fn view(&self) -> Element<Message> {
-        let header = row![
-            text("Unzipper").size(24),
-            Space::with_width(Length::Fill),
-            iced::widget::toggler(self.watching, Message::ToggleWatch).label("Auto-unzip"),
-            button(text("Clear").size(14))
-                .on_press(Message::Clear)
-                .padding(8)
-        ]
-        .spacing(20)
+fn view(state: &Unzipper) -> Element<Message> {
+    let header = row![
+        text("Unzipper").size(24),
+        Space::with_width(Length::Fill),
+        iced::widget::toggler(state.watching, Message::ToggleWatch).label("Auto-unzip"),
+        button(text("Clear").size(14))
+            .on_press(Message::Clear)
+            .padding(8)
+    ]
+    .spacing(20)
+    .align_items(Alignment::Center);
+
+    let dir_info = text(format!("Watching: {}", state.downloads_dir.display()))
+        .size(12)
+        .color(Color::from_rgb(0.6, 0.6, 0.6));
+
+    let status_row = row![dir_info, Space::with_width(Length::Fill), text(&state.status_text).size(12)]
+        .spacing(10)
         .align_items(Alignment::Center);
 
-        let dir_info = text(format!("Watching: {}", self.downloads_dir.display()))
-            .size(12)
-            .color(Color::from_rgb(0.6, 0.6, 0.6));
-
-        let status_row = row![dir_info, Space::with_width(Length::Fill), text(&self.status_text).size(12)]
-            .spacing(10)
-            .align_items(Alignment::Center);
-
-        let history_list = if self.history.is_empty() {
-            column![
-                text("No extractions yet").size(14).color(Color::from_rgb(0.5, 0.5, 0.5)),
-                text("Drop a .zip into your Downloads folder to auto-unzip")
-                    .size(12)
-                    .color(Color::from_rgb(0.5, 0.5, 0.5)),
-            ]
-            .spacing(8)
-            .align_items(Alignment::Center)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into()
-        } else {
-            let items: Vec<Element<Message>> = self
-                .history
-                .iter()
-                .map(|r| extraction_item(r))
-                .collect();
-            column![
-                text("Recent extractions").size(14),
-                Space::with_height(Length::Fixed(8.0)),
-                scrollable(column(items).spacing(6))
-                    .width(Length::Fill)
-                    .height(Length::Fill),
-            ]
-            .spacing(0)
-            .into()
-        };
-
-        let content = column![
-            header,
-            Space::with_height(Length::Fixed(12.0)),
-            status_row,
-            Space::with_height(Length::Fixed(12.0)),
-            history_list,
+    let history_list = if state.history.is_empty() {
+        column![
+            text("No extractions yet").size(14).color(Color::from_rgb(0.5, 0.5, 0.5)),
+            text("Drop a .zip into your Downloads folder to auto-unzip")
+                .size(12)
+                .color(Color::from_rgb(0.5, 0.5, 0.5)),
+        ]
+        .spacing(8)
+        .align_items(Alignment::Center)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
+    } else {
+        let items: Vec<Element<Message>> = state
+            .history
+            .iter()
+            .map(|r| extraction_item(r))
+            .collect();
+        column![
+            text("Recent extractions").size(14),
+            Space::with_height(Length::Fixed(8.0)),
+            scrollable(column(items).spacing(6))
+                .width(Length::Fill)
+                .height(Length::Fill),
         ]
         .spacing(0)
-        .max_width(700);
+        .into()
+    };
 
-        container(content)
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .padding(24)
-            .center_x()
-            .center_y()
-            .into()
-    }
+    let content = column![
+        header,
+        Space::with_height(Length::Fixed(12.0)),
+        status_row,
+        Space::with_height(Length::Fixed(12.0)),
+        history_list,
+    ]
+    .spacing(0)
+    .max_width(700);
+
+    container(content)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .padding(24)
+        .center_x()
+        .center_y()
+        .into()
+}
+
+fn subscription(_state: &Unzipper) -> Subscription<Message> {
+    from_recipe(TickSubscription)
+        .map(|_| Message::Tick)
 }
 
 fn extraction_item(result: &ExtractionResult) -> Element<Message> {
@@ -278,22 +260,18 @@ fn extraction_item(result: &ExtractionResult) -> Element<Message> {
 
 struct TickSubscription;
 
-impl iced::subscription::Recipe for TickSubscription {
-    type Output = Message;
+impl Recipe for TickSubscription {
+    type Output = ();
 
-    fn hash(&self, state: &mut iced::Hasher) {
-        use std::hash::Hasher;
-        state.write(b"TickSubscription");
+    fn hash(&self, state: &mut Hasher) {
+        StdHasher::write(state, b"TickSubscription");
     }
 
-    fn stream(
-        self: Box<Self>,
-        _input: iced::subscription::EventStream,
-    ) -> iced::BoxStream<Self::Output> {
+    fn stream(self: Box<Self>, _input: EventStream) -> BoxStream<Self::Output> {
         use futures::stream;
         use std::time::Duration;
 
-        Box::pin(stream::interval(Duration::from_millis(200)).map(|_| Message::Tick))
+        Box::pin(stream::interval(Duration::from_millis(200)).map(|_| ()))
     }
 }
 
@@ -314,7 +292,10 @@ fn default_downloads_dir() -> Result<PathBuf, Box<dyn std::error::Error>> {
 }
 
 fn main() -> iced::Result {
-    iced::application("Unzipper", Unzipper::update, Unzipper::view)
-        .subscription(Unzipper::subscription)
-        .run()
+    iced::application("Unzipper", update, view)
+        .subscription(subscription)
+        .run_with(|| {
+            let app = Unzipper::new().expect("failed to initialize unzipper");
+            (app, Task::none())
+        })
 }
